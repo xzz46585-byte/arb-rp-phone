@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARB RP Phone</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .phone {
+      width: 100%;
+      max-width: 400px;
+      height: 760px;
+      max-height: 92vh;
+      background: #111827;
+      border: 2px solid #334155;
+      border-radius: 32px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0,0,0,.5);
+    }
+    .status {
+      padding: 12px 18px;
+      background: #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-left: 6px; background: #ef4444; }
+    .dot.ok { background: #22c55e; }
+    .content { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: #1e293b; border-radius: 14px; padding: 12px; }
+    input, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      font-size: 14px;
+      margin-top: 8px;
+    }
+    input { background: #0f172a; color: #fff; }
+    button { background: #2563eb; color: #fff; border: none; font-weight: 700; cursor: pointer; }
+    .msg { background: #0f172a; padding: 10px; border-radius: 10px; margin-top: 8px; font-size: 13px; }
+    .meta { color: #94a3b8; font-size: 11px; margin-top: 4px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="phone">
+    <div class="status">
+      <strong>ARB RP PHONE</strong>
+      <span><span id="dot" class="dot"></span><span id="connText">غير متصل</span></span>
+    </div>
+
+    <div class="content">
+      <div id="authBox" class="card">
+        <h3 style="margin:0">تسجيل حساب لاعب</h3>
+        <input id="playerName" placeholder="اسم الشخصية (مثال: خالد)" />
+        <input id="playerPhone" placeholder="رقم الجوال (مثال: 0501234567)" />
+        <button id="loginBtn">دخول وحفظ الحساب</button>
+      </div>
+
+      <div id="appBox" class="hidden">
+        <div class="card">
+          <div id="meInfo"></div>
+          <input id="msgInput" placeholder="اكتب رسالة أو إعلان..." />
+          <button id="sendBtn">إرسال</button>
+        </div>
+        <div class="card">
+          <h4 style="margin:0 0 6px">الرسائل والإعلانات</h4>
+          <div id="messagesList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, doc, setDoc
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // استبدل القيم التالية ببيانات مشروع arb-rp-phone من Firebase Console
+    const firebaseConfig = {
+      apiKey: "PUT_YOUR_API_KEY",
+      authDomain: "arb-rp-phone.firebaseapp.com",
+      projectId: "arb-rp-phone",
+      storageBucket: "arb-rp-phone.appspot.com",
+      messagingSenderId: "PUT_SENDER_ID",
+      appId: "PUT_APP_ID"
+    };
+
+    const dot = document.getElementById("dot");
+    const connText = document.getElementById("connText");
+    const authBox = document.getElementById("authBox");
+    const appBox = document.getElementById("appBox");
+    const meInfo = document.getElementById("meInfo");
+    const messagesList = document.getElementById("messagesList");
+
+    let db = null;
+    let currentUser = null;
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      db = getFirestore(app);
+      dot.classList.add("ok");
+      connText.textContent = "متصل";
+    } catch (e) {
+      connText.textContent = "تحقق من الإعدادات";
+    }
+
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      const name = document.getElementById("playerName").value.trim();
+      const phone = document.getElementById("playerPhone").value.trim();
+      if (!name || !phone) return alert("اكتب الاسم ورقم الجوال");
+
+      currentUser = { name, phone };
+      if (db) {
+        await setDoc(doc(db, "accounts", phone), { name, phone, updatedAt: serverTimestamp() });
+      }
+      authBox.classList.add("hidden");
+      appBox.classList.remove("hidden");
+      meInfo.textContent = `الحساب: ${name} (${phone})`;
+      startMessagesListener();
+    });
+
+    document.getElementById("sendBtn").addEventListener("click", async () => {
+      const text = document.getElementById("msgInput").value.trim();
+      if (!text || !currentUser || !db) return;
+      await addDoc(collection(db, "messages"), {
+        text,
+        senderName: currentUser.name,
+        senderPhone: currentUser.phone,
+        createdAt: serverTimestamp()
+      });
+      document.getElementById("msgInput").value = "";
+    });
+
+    function startMessagesListener() {
+      if (!db) return;
+      const q = query(collection(db, "messages"), orderBy("createdAt", "desc"));
+      onSnapshot(q, (snap) => {
+        messagesList.innerHTML = "";
+        snap.forEach((d) => {
+          const m = d.data();
+          const el = document.createElement("div");
+          el.className = "msg";
+          el.innerHTML = `<div>${escapeHtml(m.text || "")}</div><div class="meta">${escapeHtml(m.senderName || "")} • ${escapeHtml(m.senderPhone || "")}</div>`;
+          messagesList.appendChild(el);
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>
